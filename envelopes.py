@@ -73,8 +73,10 @@ def _room_pages(members, per_page=32):
 
 def create_envelopes_pdf(book, result, grade, notes, font_base):
     """Return (pdf_bytes, metadata). Does not modify the workbook or result."""
-    if grade not in ('י׳', 'י״א', 'י״ב'):
-        raise ValueError('יש לבחור שכבת מבחן: י׳, י״א או י״ב.')
+    middle_grade = book.get('middle_grade')
+    if grade not in ((middle_grade,) if middle_grade else ('י׳', 'י״א', 'י״ב')):
+        raise ValueError('יש לבחור שכבת מבחן תואמת לקובץ.')
+    unit_label = 'כיתה' if middle_grade == 'ז' else 'הקבצה' if middle_grade else 'יחידות'
     if not isinstance(notes, list) or len(notes) > 2:
         raise ValueError('ניתן להזין עד שתי הערות לחדרים.')
     assignments = result.get('assignments') or {}
@@ -194,7 +196,7 @@ def create_envelopes_pdf(book, result, grade, notes, font_base):
         table_top = supervision_top - supervision_height - 5 * mm
         columns = [
             ('הקראה', 15), ('הגדלה', 15), ('תוספת זמן', 20), ('הגשה', 15),
-            ('נוכחות', 17), ('מורה', 28), ('יחידות', 17), ('שם', 48),
+            ('נוכחות', 17), ('מורה', 28), (unit_label, 17), ('שם', 48),
         ]
         col_widths = [w * mm for _, w in columns]
         # Scale exactly into the printable width.
@@ -233,6 +235,8 @@ def create_envelopes_pdf(book, result, grade, notes, font_base):
         counts = Counter(s.get('unit', '') for s in all_members)
         order = ['3', '3א', 'מב"ר', '4', '5']
         summary = '   '.join(f'{counts[u]} נבחנים {u} יח׳' for u in order if counts[u])
+        if middle_grade:
+            summary = '   '.join(f'{counts[unit]} נבחנים · {unit_label} {unit}' for unit in sorted(counts))
         canvas.setFont('EnvelopeHebrewBold', 9.5)
         canvas.drawRightString(right, table_y - 7 * mm, _visual(summary))
         canvas.showPage()

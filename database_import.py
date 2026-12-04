@@ -7,6 +7,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
+from middle_school import GRADES, group_valid
+
 MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 RID = f'{{{REL_NS}}}id'
@@ -166,6 +168,62 @@ def parse_teacher_workbook(data):
     if not students:
         raise ValueError('לא נמצאו תלמידים בקובץ נתוני התלמידים החל משורה 4.')
     return students, len(sheets)
+
+
+def parse_middle_workbook(data, grade):
+    _, files = _files(data)
+    shared = _strings(files)
+    students = []
+    accommodations = {}
+    seen = {}
+    sheets = _sheet_paths(files)
+    fields = {'D', 'E', 'F', 'L', 'M'}
+    for sheet_name, path in sheets:
+        rows = _read_sheet(files[path], shared)
+        columns = {}
+        for column, label in rows.get(3, {}).items():
+            label = ' '.join(label.split())
+            if _column_number(column) < 7 or 'טרם אושר' in label:
+                continue
+            percent = re.search(r'(?<!\d)(50|33|25)\s*%', label)
+            if percent:
+                columns[column] = ('D', percent[1])
+            elif 'הגדלת שאלון' in label:
+                columns[column] = ('E', 'כן')
+            elif 'הקראת שאלון במתמטיקה' in label:
+                columns[column] = ('F', 'כן')
+            elif 'חדר נפרד' in label or 'כיתה מצומצמת' in label:
+                columns[column] = ('L', '1')
+        for number, row in sorted(rows.items()):
+            if number < 4 or not row.get('C') or row.get('E') != grade:
+                continue
+            student_id = row['C']
+            if student_id in seen:
+                previous_sheet, previous_number = seen[student_id]
+                raise ValueError(f'תעודת זהות כפולה בקובץ: גיליון „{previous_sheet}”, שורה {previous_number}; גיליון „{sheet_name}”, שורה {number}. יש להשאיר רשומה אחת לתלמיד.')
+            seen[student_id] = (sheet_name, number)
+            description = row.get('B', '').split('[', 1)[0].strip()
+            math = re.match(r'^מתמטיקה\s+([^\s]+)\s+(.+)$', description)
+            unit = math[1].strip("'׳") if math else ''
+            teacher = math[2].strip() if math else ''
+            if grade != 'ז' and unit:
+                teacher = re.sub(r'^(?:טכנולוגית\s+)?' + grade + r'\s*\d+(?:\s*[-–]\s*' + grade + r'\s*\d+)?\s+', '', teacher)
+            if not group_valid(grade, unit) or not teacher:
+                raise ValueError(f'גיליון „{sheet_name}”, שורה {number}: תיאור קבוצת המתמטיקה אינו תואם לשכבה {grade}.')
+            if not row.get('D') or not row.get('F'):
+                raise ValueError(f'גיליון „{sheet_name}”, שורה {number}: חסרים שם תלמיד או כיתה.')
+            students.append({'id': student_id, 'name': row['D'], 'class': grade + row['F'],
+                             'teacher': teacher, 'unit': unit})
+            values = {}
+            for column, (field, value) in columns.items():
+                if row.get(column):
+                    if field == 'D' and field in values:
+                        value = str(max(int(values[field]), int(value)))
+                    values[field] = value
+            accommodations[student_id] = values
+    if not students:
+        raise ValueError(f'לא נמצאו נתוני תלמידים לשכבה {grade} החל משורה 4.')
+    return students, len(sheets), accommodations, fields
 
 
 def parse_accommodations_workbook(data):
@@ -407,19 +465,61 @@ def _dbase_records(rows):
     return records
 
 
+def _dbase_sort_key(teacher, unit, name):
+    order = {'3': 0, '3א': 1, 'מב"ר': 1, '4': 2, '5': 3}
+    return teacher, order.get(unit, 9), unit, name
+
+
+def _sort_dbase(xml, shared):
+    records = _dbase_records(_read_sheet(xml.encode('utf-8'), shared))
+    if len(records) < 2:
+        return xml
+    positions = sorted(number for number, _ in records.values())
+    ordered = sorted(records.values(), key=lambda record: _dbase_sort_key(
+        *(record[1].get(column, '') for column in ('G', 'H', 'B'))))
+    if positions == [number for number, _ in ordered]:
+        return xml
+    sheet_data = re.search(r'<sheetData(?:\s[^>]*)?>(.*?)</sheetData>', xml, re.S)
+    row_pattern = r'<row\b[^>]*?(?:/>|>.*?</row>)'
+    original_rows = {}
+    for match in re.finditer(row_pattern, sheet_data[1], re.S):
+        number = re.search(r'<row\b[^>]*\br="(\d+)"', match[0])
+        if number:
+            original_rows[int(number[1])] = match[0]
+    by_destination = dict(zip(positions, (number for number, _ in ordered)))
+
+    def move(match):
+        number = re.search(r'<row\b[^>]*\br="(\d+)"', match[0])
+        if not number or int(number[1]) not in by_destination:
+            return match[0]
+        source = original_rows[by_destination[int(number[1])]]
+        return re.sub(r'(<(?:row|c)\b[^>]*?\br="[A-Z]*)\d+(")',
+                      rf'\g<1>{number[1]}\2', source)
+
+    body = re.sub(row_pattern, move, sheet_data[1], flags=re.S)
+    return xml[:sheet_data.start(1)] + body + xml[sheet_data.end(1):]
+
+
 def import_database(base_data, student_data, accommodation_data, mode, base_filename,
-                    bagrut_accommodations=False):
+                    bagrut_accommodations=False, middle_grade=None):
     if mode not in ('new', 'update'):
         raise ValueError('יש לבחור טעינת קובץ חדש או עדכון קובץ קיים.')
     infos, files = _files(base_data)
     dbase_path = _classlist(files, base_filename)
-    students, sheets = parse_teacher_workbook(student_data) if student_data else ([], 0)
-    if accommodation_data and bagrut_accommodations:
+    if middle_grade is not None:
+        if middle_grade not in GRADES or not student_data or accommodation_data or bagrut_accommodations:
+            raise ValueError('לחטיבה יש לבחור שכבה ז׳, ח׳ או ט׳ וקובץ משולב אחד.')
+        students, sheets, accommodations, accommodation_fields = parse_middle_workbook(student_data, middle_grade)
+        accommodation_sheets = sheets
+        bagrut_math_rows = bagrut_recognized_rows = 0
+    elif accommodation_data and bagrut_accommodations:
         accommodations, accommodation_sheets, accommodation_fields, bagrut_math_rows, bagrut_recognized_rows = parse_bagrut_accommodations_workbook(accommodation_data)
     else:
         accommodations, accommodation_sheets, accommodation_fields = (
             parse_accommodations_workbook(accommodation_data) if accommodation_data else ({}, 0, set()))
         bagrut_math_rows = bagrut_recognized_rows = 0
+    if middle_grade is None:
+        students, sheets = parse_teacher_workbook(student_data) if student_data else ([], 0)
     active_accommodations = {student_id: values for student_id, values in accommodations.items() if values}
     if not student_data and not accommodation_data:
         raise ValueError('יש לבחור לפחות קובץ נתוני תלמידים או קובץ התאמות.')
@@ -431,8 +531,7 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
     if mode == 'new':
         teacherless = [student for student in students if not student['teacher'] or not student['unit']]
         loadable = [student for student in students if student['teacher'] and student['unit']]
-        unit_order = {'3': 0, '3א': 1, 'מב"ר': 1, '4': 2, '5': 3}
-        loadable.sort(key=lambda item: (item['teacher'], unit_order.get(item['unit'], 99), item['name']))
+        loadable.sort(key=lambda item: _dbase_sort_key(item['teacher'], item['unit'], item['name']))
         if students:
             xml = _replace_dbase_new(xml, loadable)
             changes = len(loadable)
@@ -488,7 +587,8 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
                     if student_id in nonparticipants:
                         updated_nonparticipants += 1
             for student_id, (row_number, old) in existing.items():
-                if student_id not in found and student_id not in incoming:
+                if (student_id not in found and student_id not in incoming
+                        and (middle_grade is None or re.match(rf'^{middle_grade}\s*\d', old.get('C', '')))):
                     log_rows.append([now, 'לבדיקה - תלמיד לא נמצא בקלט', student_id,
                                      _norm(old.get('B')), 'יש לבדוק אם התלמיד עזב; לא בוצעה מחיקה אוטומטית.'])
         # Re-read the updated XML, then apply accommodation data by ID.
@@ -503,7 +603,7 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
         for student_id, values in accommodations.items():
             record = records.get(student_id)
             if not record:
-                if values and (mode != 'new' or student_id not in teacherless_ids):
+                if values and (middle_grade is None and (mode != 'new' or student_id not in teacherless_ids)):
                     log_rows.append([now, 'לבדיקה - התאמות ללא תלמיד ב־dbase', student_id, '',
                                      'לא נמצאה תעודת זהות זו בגיליון dbase; לא נוצרה רשומה.'])
                 continue
@@ -534,15 +634,17 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
             unmatched = len(set(active_accommodations) - matched)
     else:
         unmatched = 0
-    if mode == 'new' or mode == 'update':
+    if mode == 'update' or middle_grade is None:
         _add_or_replace_sheet(files, 'LOG', log_rows)
+    if mode == 'update':
+        xml = _sort_dbase(xml, shared)
     files[dbase_path] = xml.encode('utf-8')
     value = _write(infos, files)
     meta = {'mode': mode, 'students': len(students), 'sheets': sheets,
             'accommodationStudents': len(active_accommodations), 'accommodationSheets': accommodation_sheets,
             'changes': changes, 'logEntries': max(0, len(log_rows) - 1),
             'unmatchedAccommodations': unmatched,
-            'studentFileLoaded': bool(student_data), 'accommodationFileLoaded': bool(accommodation_data)}
+            'studentFileLoaded': bool(student_data), 'accommodationFileLoaded': bool(accommodation_data) or middle_grade is not None}
     if bagrut_accommodations:
         meta.update(bagrutAccommodation=True, bagrutMathRows=bagrut_math_rows,
                     bagrutRecognizedRows=bagrut_recognized_rows)

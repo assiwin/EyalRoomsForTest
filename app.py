@@ -55,9 +55,9 @@ def main():
         if result.returncode!=0:raise ValueError('לא ניתן לפתוח את חלון בחירת הקובץ.')
         value=(result.stdout or '').replace('\ufeff','').strip()
         return Path(value) if value else None
-    def activate_book(data,name,source_path=None):
+    def activate_book(data,name,source_path=None,middle_grade=None):
         cancel()
-        book=read_book(data);management=read_management(data);restored_result=None
+        book=read_book(data,middle_grade);management=read_management(data);restored_result=None
         if all(str(student.get('assigned','')).strip() for student in book['participants']):
             try:restored_result=restore_result(book)
             except ValueError:restored_result=None
@@ -65,7 +65,7 @@ def main():
         source=Path(source_path).resolve() if source_path else fallback_output_dir/Path(name).name
         if not source_path:source.parent.mkdir(parents=True,exist_ok=True)
         state['sourcePath']=str(source_path) if source_path else '';state['sourceDir']=str(source.parent);state['generatedWorkbookPath']=str(generated_workbook_path(source))
-        state.update(data=cleaned,book=read_book(cleaned),name=Path(name).name,management=management,result=restored_result,output=cleaned if restored_result else None,baseTotal=base_total,baseResult=restored_result,baseOutput=cleaned if restored_result else None,seatingPlansPdf=None,seatingPlansPdfPath=None,seatingPlansMeta=None)
+        state.update(data=cleaned,book=book,name=Path(name).name,management=management,result=restored_result,output=cleaned if restored_result else None,baseTotal=base_total,baseResult=restored_result,baseOutput=cleaned if restored_result else None,seatingPlansPdf=None,seatingPlansPdfPath=None,seatingPlansMeta=None)
         return {'records':len(book['records']),'participants':len(book['participants']),'special':book['special'],'reducedCount':book.get('reducedCount',0),'separateCount':book.get('separateCount',0),'readingCount':book.get('readingCount',0),'extraTimeCandidates':book.get('extraTimeCandidates',[]),'dedicated':book['dedicated'],'management':management,'restoredResult':restored_result,'baseTotal':base_total,'grade':'','filename':Path(name).name,'sourceDir':state.get('sourceDir')}
 
     class Handler(BaseHTTPRequestHandler):
@@ -131,10 +131,11 @@ def main():
                         if selected.suffix.lower() not in ('.xlsx','.xlsm'):raise ValueError('נדרש קובץ XLSX או XLSM.')
                         data=selected.read_bytes()
                         if not data or len(data)>20_000_000:raise ValueError('קובץ classlist חייב להיות עד 20 MB.')
-                        self.send(200,activate_book(data,selected.name,selected));return
+                        payload=json.loads(raw or b'{}')
+                        self.send(200,activate_book(data,selected.name,selected,payload.get('middleGrade')));return
                     if path=='/use-database-output':
                         if not state.get('databaseOutput'):raise ValueError('אין קובץ classlist מעודכן להמשך.')
-                        self.send(200,activate_book(state['databaseOutput'],state['databaseName'],state.get('databaseBasePath')));return
+                        self.send(200,activate_book(state['databaseOutput'],state['databaseName'],state.get('databaseBasePath'),state.get('databaseMiddleGrade')));return
                     if path=='/database-import':
                         payload=json.loads(raw or b'{}');mode=payload.get('mode')
                         bagrut_accommodation=payload.get('bagrutAccommodation',False)
@@ -147,14 +148,14 @@ def main():
                         if not base_data or not base_name:raise ValueError('יש לבחור קובץ classlist.')
                         if any(len(value)>20_000_000 for value in (student_data,accommodation_data)):raise ValueError('כל קובץ קלט מוגבל ל־20 MB.')
                         output,meta=import_database(base_data,student_data,accommodation_data,mode,base_name,
-                                                    bagrut_accommodations=bagrut_accommodation)
-                        state.update(databaseOutput=output,databaseName=base_name)
+                                                    bagrut_accommodations=bagrut_accommodation,middle_grade=payload.get('middleGrade'))
+                        state.update(databaseOutput=output,databaseName=base_name,databaseMiddleGrade=payload.get('middleGrade'))
                         saved=persist_workbook(output)
                         self.send(200,{**meta,'filename':base_name,'savedPath':saved});return
                     if path=='/upload':
                         name=unquote(self.headers.get('X-Filename','input.xlsx'))
                         if Path(name).suffix.lower() not in ['.xlsm','.xlsx']:raise ValueError('נדרש קובץ XLSX או XLSM.')
-                        self.send(200,activate_book(raw,name));return
+                        self.send(200,activate_book(raw,name,middle_grade=self.headers.get('X-Middle-Grade')));return
                     if path=='/run':
                         if not state['book']:raise ValueError('יש לטעון קובץ תחילה.')
                         if state['process'] is not None:raise ValueError('חישוב כבר פועל.')
@@ -184,7 +185,7 @@ def main():
                         state.update(matrixPdf=pdf,matrixPdfPath=target,matrixPdfMeta=meta)
                         self.send(200,{**meta,'filename':target.name,'path':str(target)});return
                     if path=='/schedule-pdf':
-                        payload=json.loads(raw or b'{}');pdf,meta=create_schedule_pdf(payload.get('schedule'),base)
+                        payload=json.loads(raw or b'{}');pdf,meta=create_schedule_pdf(payload.get('schedule'),base,payload.get('middleGrade'))
                         current_output_dir().mkdir(parents=True,exist_ok=True)
                         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
                         target=current_output_dir()/f'exam_times_{stamp}.pdf';target.write_bytes(pdf)

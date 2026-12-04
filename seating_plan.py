@@ -1,5 +1,6 @@
 """Assign students to 32 classroom seats and create one multi-page landscape PDF."""
 import io
+import math
 import re
 import zipfile
 from collections import Counter
@@ -115,12 +116,68 @@ def _validate_arrangement(arranged, students):
             raise ValueError('בדיקת הפרדת יחידות בסידור המקומות נכשלה.')
 
 
-def _seat_text(student, style):
+def arrange_middle_room(students, grade, capacity, single_desk):
+    """Place each group at most once per double desk in grades 8 and 9."""
+    desk_count = (capacity + 1) // 2
+    columns = max(4, math.ceil(math.sqrt(desk_count)))
+    rows = math.ceil(desk_count / columns)
+    capacity_per_desk = 1 if single_desk else 2
+    members = {}
+    for student in students:
+        category = '' if grade == 'ז' else student['unit']
+        key = (category, bool(student.get('problematic')))
+        members.setdefault(key, []).append(student)
+    keys = list(members)
+    bounds = np.full(len(keys) * desk_count, capacity_per_desk, dtype=float)
+    entries = []
+    for index, key in enumerate(keys):
+        entries.append(({index * desk_count + desk: 1 for desk in range(desk_count)},
+                        len(members[key]), len(members[key])))
+        if key[1]:
+            bounds[index * desk_count + columns:(index + 1) * desk_count] = 0
+    for desk in range(desk_count):
+        entries.append(({index * desk_count + desk: 1 for index in range(len(keys))}, 0, capacity_per_desk))
+        if grade != 'ז' and not single_desk:
+            for category in {key[0] for key in keys}:
+                entries.append(({index * desk_count + desk: 1 for index, key in enumerate(keys)
+                                 if key[0] == category}, 0, 1))
+    matrix = lil_matrix((len(entries), len(bounds)))
+    for index, (values, _, _) in enumerate(entries):
+        for column, value in values.items():
+            matrix[index, column] = value
+    result = milp(np.tile(np.arange(desk_count), len(keys)), integrality=np.ones(len(bounds)),
+                  bounds=Bounds(0, bounds),
+                  constraints=LinearConstraint(matrix.tocsr(), [row[1] for row in entries],
+                                               [row[2] for row in entries]),
+                  options={'time_limit': 15})
+    if result.x is None:
+        raise ValueError('לא נמצא סידור מקומות שעומד בכללי הישיבה בחדר החטיבה.')
+    desks = [[] for _ in range(desk_count)]
+    amounts = np.rint(result.x).astype(int).reshape(len(keys), desk_count)
+    for index, key in enumerate(keys):
+        start = 0
+        for desk, amount in enumerate(amounts[index]):
+            desks[desk].extend(members[key][start:start + amount])
+            start += amount
+    if (sum(map(len, desks)) != len(students) or any(len(desk) > capacity_per_desk for desk in desks)
+            or (grade != 'ז' and any(len({s['unit'] for s in desk}) != len(desk) for desk in desks))):
+        raise ValueError('בדיקת סידור מקומות בחטיבה נכשלה.')
+    arranged = [student for desk in desks for student in (desk + [None, None])[:2]]
+    return arranged, rows, columns, desk_count
+
+
+def _seat_text(student, style, middle_grade=None):
     if not student: return _p('', style)
-    return _p(f"{student.get('name', '')}\n{student.get('unit', '')} יח׳", style)
+    unit = student.get('unit', '')
+    if middle_grade and middle_grade != 'ז':
+        unit = f'הקבצה {unit}'
+    elif not middle_grade:
+        unit = f'{unit} יח׳'
+    return _p(f"{student.get('name', '')}\n{unit}", style)
 
 
-def _draw_room(canvas, room, physical_room, arranged, font_base):
+def _draw_room(canvas, room, physical_room, arranged, font_base,
+               middle_grade=None, rows=ROWS, columns=4, desk_count=16):
     _register_fonts(font_base)
     page = landscape(A4);width, height = page
     normal = ParagraphStyle('seat-normal', fontName='EnvelopeHebrew', fontSize=8.2,
@@ -133,19 +190,22 @@ def _draw_room(canvas, room, physical_room, arranged, font_base):
     tw, th = teacher.wrapOn(canvas, width, height)
     teacher.drawOn(canvas, (width - tw) / 2, height - 22 * mm - th)
 
-    table_width = 61 * mm
-    gap = 9 * mm
-    left = (width - (4 * table_width + 3 * gap)) / 2
+    gap = (5 if middle_grade else 9) * mm
+    table_width = min(61 * mm, (width - 22 * mm - (columns - 1) * gap) / columns)
+    left = (width - (columns * table_width + (columns - 1) * gap)) / 2
     top = height - 48 * mm
-    seat_height = 22 * mm
-    row_gap = 8 * mm
-    for row in range(ROWS):
+    row_gap = (4 if middle_grade else 8) * mm
+    seat_height = min(22 * mm, (top - 11 * mm - (rows - 1) * row_gap) / rows)
+    for row in range(rows):
         y = top - row * (seat_height + row_gap) - seat_height
-        for pair in range(4):
-            visual_pair = 3 - pair
-            x = left + visual_pair * (table_width + gap)
-            first = row * 8 + pair * 2
-            data = [[_seat_text(arranged[first + 1], normal), _seat_text(arranged[first], normal)]]
+        for pair in range(columns):
+            desk_number = row * columns + pair
+            if desk_number >= desk_count:
+                break
+            x = left + (columns - 1 - pair) * (table_width + gap)
+            first = desk_number * 2
+            data = [[_seat_text(arranged[first + 1], normal, middle_grade),
+                     _seat_text(arranged[first], normal, middle_grade)]]
             desk = Table(data, colWidths=[table_width / 2] * 2, rowHeights=[seat_height])
             desk.setStyle(TableStyle([('GRID',(0,0),(-1,-1),1,colors.HexColor('#222222')),
                                       ('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(0,0),(-1,-1),'CENTER'),
@@ -169,9 +229,16 @@ def create_seating_plans(book, result, room_labels, font_base):
     output = io.BytesIO();canvas = Canvas(output, pagesize=landscape(A4), pageCompression=1)
     canvas.setTitle('סידורי מקומות ישיבה');canvas.setAuthor('אסי וינברגר')
     details=[]
+    grade = book.get('middle_grade')
     for room in sorted(by_room):
-        arranged=arrange_room(by_room[room])
-        _draw_room(canvas,room,labels[room],arranged,font_base)
+        if grade:
+            settings = result['settings']
+            arranged, rows, columns, count = arrange_middle_room(
+                by_room[room], grade, settings['capacity'], settings.get('singleDesk', False))
+            _draw_room(canvas, room, labels[room], arranged, font_base, grade, rows, columns, count)
+        else:
+            arranged = arrange_room(by_room[room])
+            _draw_room(canvas, room, labels[room], arranged, font_base)
         canvas.showPage()
         details.append({'room':room,'physicalRoom':labels[room],'students':len(by_room[room]),
                         'units':dict(Counter(student['unit'] for student in by_room[room]))})

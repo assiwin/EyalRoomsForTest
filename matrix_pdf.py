@@ -66,7 +66,9 @@ def create_matrix_pdf(result, font_base):
     chunks = [rows[i:i + max_rows] for i in range(0, len(rows), max_rows)]
 
     name_width = 30 * mm
-    unit_width = 12 * mm
+    grade = result.get('middleGrade')
+    unit_label = 'כיתה' if grade == 'ז' else 'הקבצה' if grade else 'יחידות'
+    unit_width = (19 if grade else 12) * mm
     total_width = 14 * mm
     room_width = min(12 * mm, (usable - name_width - unit_width - total_width) / len(rooms))
     col_widths = [room_width] * len(rooms) + [total_width, unit_width, name_width]
@@ -80,7 +82,7 @@ def create_matrix_pdf(result, font_base):
         Paragraph(_visual(f'חדר {room}' + ('\nהקראה' if str(kind_by_room.get(room, '')).startswith('הקראה ') else '')).replace(' ', '&nbsp;'), room_header)
         for room in descending_rooms
     ] + [
-        _p('סה״כ', header), _p('יחידות', header), _p('שם מורה', header)]
+        _p('סה״כ', header), _p(unit_label, header), _p('שם מורה', header)]
 
     for page_index, chunk in enumerate(chunks):
         canvas.setFont('EnvelopeHebrewBold', 16)

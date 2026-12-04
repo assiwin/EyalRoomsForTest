@@ -30,6 +30,13 @@
       <p>טוענים נתוני תלמידים והתאמות, ובודקים שהכול מוכן ליום הבחינה.</p>
     </div>
     <section class="panel database-panel">
+      <div class="choice-row">
+        <label for="schoolType">סוג בית ספר</label>
+        <select id="schoolType"><option value="high">תיכון</option><option value="middle">חטיבה</option></select>
+        <label id="middleGradeField" hidden for="middleGrade">שכבת החטיבה
+          <select id="middleGrade"><option value="">בחרו שכבה</option><option value="ז">ז׳</option><option value="ח">ח׳</option><option value="ט">ט׳</option></select>
+        </label>
+      </div>
       <div class="step"><span>01</span><h2>טעינה ראשונית או עדכון של קובץ קיים</h2></div>
       <div class="database-mode" role="radiogroup" aria-label="סוג עדכון בסיס הנתונים">
         <label><input type="radio" name="databaseMode" value="new" checked><b>טעינת קובץ חדש</b><span>בניית גיליון dbase מקובץ נתוני תלמידים; ניתן לצרף גם קובץ התאמות.</span></label>
@@ -37,10 +44,10 @@
       </div>
       <div class="database-files">
         <div class="file-card"><b>קובץ classlist</b><span>בחירה דרך Windows מאפשרת לשמור את כל קובצי הפלט באותה ספרייה.</span><button id="chooseDatabaseBase" type="button" class="secondary compact-button">בחירת קובץ classlist</button><p id="databaseBaseSelection" class="help">טרם נבחר קובץ.</p></div>
-        <label class="file-card"><b>קובץ נתוני תלמידים</b><span>כל תלמיד בשורה; המערכת קוראת ת״ז, שם, כיתה ושיוך מתמטיקה מעמודות הקבוצה.</span><input id="studentDataFile" type="file" accept=".xlsx,.xlsm"></label>
-        <label class="file-card"><b>קובץ התאמות</b><span>נקרא לפי ת״ז ומעדכן תוספת זמן, הגדלה, הקראה וחדרים. אפשר לטעון כל קובץ בנפרד.</span><input id="accommodationDataFile" type="file" accept=".xlsx,.xlsm"></label>
+        <label class="file-card"><b id="studentDataTitle">קובץ נתוני תלמידים</b><span id="studentDataHelp">כל תלמיד בשורה; המערכת קוראת ת״ז, שם, כיתה ושיוך מתמטיקה מעמודות הקבוצה.</span><input id="studentDataFile" type="file" accept=".xlsx,.xlsm"></label>
+        <label id="accommodationDataField" class="file-card"><b>קובץ התאמות</b><span>נקרא לפי ת״ז ומעדכן תוספת זמן, הגדלה, הקראה וחדרים. אפשר לטעון כל קובץ בנפרד.</span><input id="accommodationDataFile" type="file" accept=".xlsx,.xlsm"></label>
       </div>
-      <label class="inline-option"><input id="bagrutAccommodation" type="checkbox"><span><b>התאמות בגרות</b><br>סמן אם קובץ ההתאמות הוא קובץ משרד החינוך עם קוד התאמה בעמודה I.</span></label>
+      <label id="bagrutAccommodationField" class="inline-option"><input id="bagrutAccommodation" type="checkbox"><span><b>התאמות בגרות</b><br>סמן אם קובץ ההתאמות הוא קובץ משרד החינוך עם קוד התאמה בעמודה I.</span></label>
       <div id="databaseError" class="error" role="alert" hidden></div>
       <button id="processDatabase" class="primary" disabled>עדכן את בסיס הנתונים</button>
       <p id="databaseStatus" class="note" role="status" aria-live="polite">יש לבחור לפחות אחד משני הקבצים: נתוני תלמידים או התאמות.</p>
@@ -55,18 +62,19 @@
         <div class="hero-title"><span class="eyebrow">מרכז השליטה ליום הבחינה</span><h1>שיבוץ מדויק. יום בחינה מסודר.</h1></div>
         <section class="title-grade-picker" aria-labelledby="gradeTitle">
           <b id="gradeTitle">מבחן שכבה</b>
-          <div class="grade-options" role="radiogroup" aria-label="מבחן שכבה">
+          <div id="highGradeOptions" class="grade-options" role="radiogroup" aria-label="מבחן שכבה">
             <label><input type="radio" name="grade" value="י׳"> י׳</label>
             <label><input type="radio" name="grade" value="י״א"> י״א</label>
             <label><input type="radio" name="grade" value="י״ב"> י״ב</label>
           </div>
+          <b id="middleGradeDisplay" hidden></b>
         </section>
       </div>
       <p>כל הנתונים, החדרים והדוחות הנחוצים — בתהליך אחד ברור.</p>
       <section class="schedule-compact" aria-labelledby="scheduleTitle">
           <div class="schedule-compact-header"><div><b id="scheduleTitle">חישובי זמני הבחינה</b><span>שינוי שעת התחלה או משך הבחינה מעדכן ושומר מיד</span></div><div class="schedule-header-actions"><button id="makeSchedulePdf" type="button" class="smallbutton schedule-pdf-button">צור PDF</button><button id="resetSchedule" type="button" class="smallbutton">איפוס</button></div></div>
           <form id="scheduleForm">
-            <div class="schedule-wrap">
+            <div class="schedule-wrap" id="scheduleWrap">
               <table class="schedule-table">
                 <thead><tr><th>נתון</th><th>מב״ר</th><th>3 יחידות</th><th>4 יחידות</th><th>5 יחידות</th></tr></thead>
                 <tbody>
@@ -86,6 +94,7 @@
     <div class="workspace">
       <section class="panel">
         <div class="step"><span>02</span><h2>קובץ התלמידים</h2></div>
+        <button id="backToDatabase" type="button" class="smallbutton">חזרה לנתוני תלמידים</button>
         <div id="gradeGate" class="info"><b>יש לבחור תחילה את שכבת המבחן בראש המסך.</b></div>
         <button id="chooseClasslist" type="button" class="secondary">בחירת קובץ classlist</button>
         <div id="fileinfo" aria-live="polite"></div>
@@ -93,15 +102,23 @@
 
         <div class="step"><span>03</span><h2>כללי השיבוץ</h2></div>
         <form id="settings">
-          <div class="field"><label for="normal">תקרה רגילה לתלמידים בחדר</label><input id="normal" type="number" min="1" max="100" value="29" required></div>
-          <div class="field"><label for="maximum">תקרה מרבית בחדר החורג</label><input id="maximum" type="number" min="1" max="100" value="32" required></div>
-          <div class="field"><label for="percent">אחוז מרבי של חדרים חורגים</label><input id="percent" type="number" min="0" max="100" value="30" required></div>
-          <div class="field"><label for="level">תלמידים מאותה רמת לימוד בחדר</label><input id="level" type="number" min="1" max="100" value="16" required></div>
-          <div class="field"><label for="limit">מספר חדרים מרבי כולל</label><input id="limit" type="number" min="1" max="25" value="25" required></div>
+          <div class="field" data-high-school><label for="normal">תקרה רגילה לתלמידים בחדר</label><input id="normal" type="number" min="1" max="100" value="29" required></div>
+          <div class="field" data-high-school><label for="maximum">תקרה מרבית בחדר החורג</label><input id="maximum" type="number" min="1" max="100" value="32" required></div>
+          <div class="field" data-high-school><label for="percent">אחוז מרבי של חדרים חורגים</label><input id="percent" type="number" min="0" max="100" value="30" required></div>
+          <div class="field" data-high-school><label for="level">תלמידים מאותה רמת לימוד בחדר</label><input id="level" type="number" min="1" max="100" value="16" required></div>
+          <div id="capacityField" class="field" hidden><label for="capacity">תלמידים בחדר בשולחנות זוגיים</label><input id="capacity" type="number" min="2" max="100" value="34" required disabled></div>
+          <div class="field"><label id="limitLabel" for="limit">מספר חדרים מרבי כולל</label><input id="limit" type="number" min="1" max="25" value="25" required></div>
           <div class="field select-field"><label for="singleDesk"><b>בודד בשולחן</b></label><select id="singleDesk"><option value="no" selected>לא</option><option value="yes">כן - מבחן מתכונת</option></select></div>
           <div id="singleDeskInfo" class="info single-desk-info" hidden><b>מצב מבחן מתכונת</b><p>החדרים המיוחדים נשארים ללא שינוי. בשאר החדרים ישובצו עד 20 תלמידים, עם יעד של עד 10 מכל סוג יחידות והקלה עד 13 לצמצום חדרים ופיצולי מורים. לצורך הספירה 3 ומב״ר נחשבים סוג אחד.</p></div>
-          <p class="note">מכסת החריגה מחושבת מחדרים רגילים בלבד, בעיגול מטה. חדרי כיתות 7 והחדרים המיוחדים אינם נכללים.</p>
-          <details open><summary>כללים נוספים</summary><ul><li>עמודה L בלבד משמשת לסימון תלמידי חדר מצומצם; עמודה K נשמרת לשימוש עתידי.</li><li>לאחר טעינת הקובץ המערכת מציגה את מספר תלמידי החדר המצומצם ומבקשת לבחור חדר אחד או שניים.</li><li>בשני חדרים מצומצמים הפער יהיה עד 3 תלמידים; תלמידי 4/5 ירוכזו יחד ככל האפשר, ותלמידי 4/5 עם 33%/50% תוספת זמן יהיו באותו חדר.</li><li>תלמידי 4/5 עם 33%/50% תוספת זמן יוצגו לבחירת שיבוץ: הוספה למצומצם או ריכוז יחד ככל האפשר בחדרים אחרים.</li><li>חדר נפרד לפי עמודה M נשמר ללא שינוי ואינו דורש אישור נוסף.</li><li>במצב רגיל אין ערבוב 3 ומב״ר בחדרים רגילים.</li><li>כל כיתת י7, יא7 או יב7 בחדר נפרד, בסוף החדרים הרגילים.</li><li>עד שני חדרים לקבוצת מורה ויחידות עם עד 32 תלמידים רגילים; עד שלושה לקבוצה גדולה יותר.</li><li>עד שלושה מורים עם קבוצות המפוצלות לשלושה חדרים.</li><li>במצב „בודד בשולחן” ניתן לשלב יותר משני סוגי יחידות בחדר, ו־3 עם מב״ר נספרים יחד.</li></ul></details>
+          <p class="note" data-high-school>מכסת החריגה מחושבת מחדרים רגילים בלבד, בעיגול מטה. חדרי כיתות 7 והחדרים המיוחדים אינם נכללים.</p>
+          <details open data-high-school><summary>כללים נוספים</summary><ul><li>עמודה L בלבד משמשת לסימון תלמידי חדר מצומצם; עמודה K נשמרת לשימוש עתידי.</li><li>לאחר טעינת הקובץ המערכת מציגה את מספר תלמידי החדר המצומצם ומבקשת לבחור חדר אחד או שניים.</li><li>בשני חדרים מצומצמים הפער יהיה עד 3 תלמידים; תלמידי 4/5 ירוכזו יחד ככל האפשר, ותלמידי 4/5 עם 33%/50% תוספת זמן יהיו באותו חדר.</li><li>תלמידי 4/5 עם 33%/50% תוספת זמן יוצגו לבחירת שיבוץ: הוספה למצומצם או ריכוז יחד ככל האפשר בחדרים אחרים.</li><li>חדר נפרד לפי עמודה M נשמר ללא שינוי ואינו דורש אישור נוסף.</li><li>במצב רגיל אין ערבוב 3 ומב״ר בחדרים רגילים.</li><li>כל כיתת י7, יא7 או יב7 בחדר נפרד, בסוף החדרים הרגילים.</li><li>עד שני חדרים לקבוצת מורה ויחידות עם עד 32 תלמידים רגילים; עד שלושה לקבוצה גדולה יותר.</li><li>עד שלושה מורים עם קבוצות המפוצלות לשלושה חדרים.</li><li>במצב „בודד בשולחן” ניתן לשלב יותר משני סוגי יחידות בחדר, ו־3 עם מב״ר נספרים יחד.</li></ul></details>
+          <details id="middleRules" open hidden><summary>כללים נוספים</summary><ul>
+            <li id="middleGradeRule"></li>
+            <li>בחדר רגיל של ח׳ או ט׳ יושבים לכל היותר שני תלמידים בשולחן, וכל אחד מהקבצה אחרת.</li>
+            <li>חדרים מיוחדים נוספים אחרי החדרים הרגילים. חדר נפרד לפי עמודה M קודם לחדר מצומצם לפי עמודה L.</li>
+            <li>אפשר לבחור עד שני חדרים מצומצמים. במצב בודד בשולחן מספר המקומות בחדר רגיל שווה למספר השולחנות.</li>
+          </ul></details>
+          <p id="middleDeskCount" class="note" hidden></p>
           <div id="special"></div>
         </form>
         <button id="run" class="primary" disabled>חשב שיבוץ</button>
@@ -195,7 +212,7 @@
     <div class="about-heading"><h2 id="aboutTitle">אודות סדרן חדרים</h2><button id="closeAbout" class="about-close" type="button" aria-label="סגירת חלון אודות" autofocus>×</button></div>
     <p>אפליקציה לשיבוץ חדרים לנבחנים ולהכנת קובצי הבחינה.</p>
     <dl class="about-details">
-      <div><dt>גרסה</dt><dd><b dir="ltr">34.0.0</b></dd></div>
+      <div><dt>גרסה</dt><dd><b dir="ltr">36.0.0</b></dd></div>
       <div><dt>נוצר על ידי</dt><dd>אסי וינברגר ואייל שיף</dd></div>
       <div><dt>מערכת הפעלה</dt><dd>Windows 10 / 11, ‏64 ביט</dd></div>
     </dl>
