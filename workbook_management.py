@@ -52,7 +52,10 @@ def read_management(data):
     root = ET.fromstring(files[path])
     strings = _shared_strings(files)
     labels = {}
-    for row in range(2, 27):
+    for element in root.findall(f'{{{MAIN_NS}}}sheetData/{{{MAIN_NS}}}row'):
+        row = int(element.attrib["r"])
+        if not 2 <= row <= 29:
+            continue
         room = str(_cell_value(root, f'A{row}', strings)).strip()
         label = str(_cell_value(root, f'B{row}', strings)).strip()
         if room and label:
@@ -167,7 +170,8 @@ def update_management(data, room_labels=None):
     xml = _set_cell(xml, 'B1', 'חדר בחינה')
     if room_labels is not None:
         cleaned = {int(key): str(value).strip() for key, value in room_labels.items()}
-        for index, room in enumerate(range(1, 26), 2):
+        existing_max = max(read_management(data)['roomLabels'], default=0)
+        for index, room in enumerate(range(1, max(25, existing_max, max(cleaned, default=0)) + 1), 2):
             xml = _set_cell(xml, f'A{index}', room)
             xml = _set_cell(xml, f'B{index}', cleaned.get(room, ''))
     # Version 12 no longer has a locking mechanism. Remove legacy lock cells

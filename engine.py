@@ -5,6 +5,8 @@ import numpy as np
 from scipy.optimize import milp, Bounds, LinearConstraint
 from scipy.sparse import lil_matrix
 
+import middle_school
+
 NS={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 def tag(name): return '{'+NS['s']+'}'+name
 def norm(v): return str(v or '').strip()
@@ -29,7 +31,9 @@ def is_extra_45(student):
 def is_reduced(student,c):
     return bool(student.get('reduced')) or (c.get('extraTimePolicy')=='reduced' and is_extra_45(student) and not student.get('separate'))
 
-def read_book(data):
+def read_book(data, middle_grade=None):
+    if middle_grade is not None and middle_grade not in middle_school.GRADES:
+        raise ValueError('יש לבחור שכבת חטיבה תקינה.')
     try:
         z=zipfile.ZipFile(io.BytesIO(data))
         if sum(x.file_size for x in z.infolist())>100_000_000: raise ValueError('הקובץ גדול מדי לאחר פתיחה.')
@@ -72,21 +76,23 @@ def read_book(data):
                 'problematic':one(cells.get('N'))
             })
         if not all(header.get(k) for k in ['A','B','C','G','H','I','J','K','L','M']):raise ValueError('מבנה הכותרות A–M אינו תואם למבנה הנדרש.')
-        p=[r for r in records if r['active']]; seen=set(); errors=[]
+        p=[r for r in records if r['active'] and (middle_grade is None or re.fullmatch(rf'{middle_grade}\d+', r['class']))]; seen=set(); errors=[]
         for r in p:
-            if not r['id'] or not r['name'] or not r['teacher'] or not r['class'] or r['unit'] not in ['3','3א','מב"ר','4','5']:errors.append(f"שורה {r['row']}: חסר נתון חובה או רמת לימוד לא תקינה.")
+            valid_unit = (middle_school.group_valid(middle_grade, r['unit']) if middle_grade else
+                          r['unit'] in ['3','3א','מב"ר','4','5'])
+            if not r['id'] or not r['name'] or not r['teacher'] or not r['class'] or not valid_unit:errors.append(f"שורה {r['row']}: חסר נתון חובה או רמת לימוד לא תקינה.")
             if r['id'] in seen:errors.append(f"שורה {r['row']}: מזהה תלמיד כפול.")
             seen.add(r['id'])
-            if r['reduced'] and r['separate']:errors.append(f"שורה {r['row']}: תלמיד אינו יכול להיות מסומן גם מצומצם וגם נפרד.")
+            if middle_grade is None and r['reduced'] and r['separate']:errors.append(f"שורה {r['row']}: תלמיד אינו יכול להיות מסומן גם מצומצם וגם נפרד.")
             if (r['reduced'] or r['separate']) and r['class'] in ['י7','יא7','יב7']:errors.append(f"שורה {r['row']}: שיוך סותר לחדר ייעודי ולחדר מיוחד.")
         if errors:raise ValueError('\n'.join(errors[:25]))
         if not p:raise ValueError('אין משתתפים המסומנים 1 בעמודה J.')
         extras=[{'row':r['row'],'name':r['name'],'teacher':r['teacher'],'unit':r['unit'],
                  'extraTime':extra_percent(r['extra_time']),'inReduced':bool(r['reduced'])}
                 for r in p if is_extra_45(r)]
-        return {'records':records,'participants':p,'path':path,'text':text,
+        return {'middle_grade':middle_grade,'records':records,'participants':p,'path':path,'text':text,
                 'special':{'L':sum(r['reduced'] for r in p),'M':sum(r['separate'] for r in p)},
-                'reducedCount':sum(r['reduced'] for r in p),'separateCount':sum(r['separate'] for r in p),
+                'reducedCount':sum(r['reduced'] and (middle_grade is None or not r['separate']) for r in p),'separateCount':sum(r['separate'] for r in p),
                 'readingCount':sum(r.get('reading')=='כן' and not r['separate'] for r in p),
                 'extraTimeCandidates':extras,
                 'dedicated':sorted(set(r['class'] for r in p if r['class'] in ['י7','יא7','יב7']))}
@@ -170,6 +176,8 @@ def concentrate_regular_extra(groups,assign,R,c):
             for student in selected:assign[student['row']]=room
 
 def solve(book,c,target=None):
+    if book.get('middle_grade'):
+        return middle_school.solve_rooms(book, c, target)
     if c.get('singleDesk',False):return solve_single_desk(book,c,target)
     settings(c);p,groups,dedicated,reduced,separate,reduced_rooms,reading,reading_rooms=prepare_groups(book,c)
     for k,rr in dedicated.items():
@@ -405,17 +413,20 @@ def validate(book,c,a,R,kinds):
     assert len(three)<=3
 
 def restore_result(book):
+    middle_grade=book.get('middle_grade')
     participants=book['participants'];assignments={}
     for student in participants:
         raw=norm(student.get('assigned'))
         try:room=int(float(raw))
         except (TypeError,ValueError):raise ValueError(f"שורה {student['row']}: חסר מספר חדר תקין בעמודה I.")
-        if room<1 or room>25:raise ValueError(f"שורה {student['row']}: מספר החדר בעמודה I מחוץ לטווח 1–25.")
+        if room<1 or room>(28 if middle_grade else 25):raise ValueError(f"שורה {student['row']}: מספר החדר בעמודה I מחוץ לטווח.")
         assignments[student['row']]=room
     numbers=sorted(set(assignments.values()))
     if numbers!=list(range(1,max(numbers,default=0)+1)):raise ValueError('מספרי החדרים בעמודה I אינם רציפים.')
     by_room=collections.defaultdict(list)
     for student in participants:by_room[assignments[student['row']]].append(student)
+    if middle_grade:
+        return middle_school.restore_rooms(book, by_room)
     kinds={};regular=[];special=[];dedicated=[];rooms=[];reduced_rooms=[]
     for room in numbers:
         members=by_room[room]
@@ -510,10 +521,13 @@ def _matrix_sheet(result,style):
     rows.append(f'<row r="1" ht="25" customHeight="1">{txt("A1","מטריצת שיבוץ חדרים",style["title"])}</row>')
     rows.append(f'<row r="2">{txt("A2","סה״כ נבחנים בשיבוץ",style["header"])}{num("B2",result["participants"],style["total"])}</row>')
     cells=[]
-    for i,u in enumerate(['3','3א','מב"ר','4','5']):
-        c=1+i*2;cells.extend([txt(_col(c)+'3',u+' יח״ל',style['header']),num(_col(c+1)+'3',matrix['unitTotals'].get(u,0),style['total'])])
+    grade=result.get('middleGrade')
+    units=sorted(matrix['unitTotals']) if grade else ['3','3א','מב"ר','4','5']
+    for i,u in enumerate(units):
+        c=1+i*2;label=u if grade else u+' יח״ל'
+        cells.extend([txt(_col(c)+'3',label,style['header']),num(_col(c+1)+'3',matrix['unitTotals'].get(u,0),style['total'])])
     rows.append('<row r="3">'+''.join(cells)+'</row>')
-    header=[txt('A5','שם מורה',style['header']),txt('B5','יחידות',style['header']),txt('C5','מספר תלמידים',style['header'])]
+    header=[txt('A5','שם מורה',style['header']),txt('B5','כיתה' if grade=='ז' else 'הקבצה' if grade else 'יחידות',style['header']),txt('C5','מספר תלמידים',style['header'])]
     overflow={x['room'] for x in result['rooms'] if x['overflow']}
     reading_rooms=set(room for room,kind in zip(matrix['rooms'],matrix.get('roomKinds',[])) if str(kind).startswith('הקראה '))
     for i,room in enumerate(matrix['rooms'],4):
@@ -527,6 +541,7 @@ def _matrix_sheet(result,style):
             else:cells.append(txt(_col(i)+str(index),'',style['body']))
         cells.extend([num(_col(last_col-1)+str(index),sum(item['counts']),style['total']),num(_col(last_col)+str(index),item['total']-sum(item['counts']),style['total'])])
         rows.append(f'<row r="{index}">'+''.join(cells)+'</row>')
+    dimension_last=_col(max(last_col,2*len(units))) if grade else last
     total_row=6+len(matrix['rows']);cells=[txt('A'+str(total_row),'סה״כ',style['total']),txt('B'+str(total_row),'',style['total']),num('C'+str(total_row),result['participants'],style['total'])]
     for i,value in enumerate(matrix['roomTotals'],4):cells.append(num(_col(i)+str(total_row),value,style['overflow'] if i-3 in overflow else style['total']))
     cells.extend([num(_col(last_col-1)+str(total_row),sum(matrix['roomTotals']),style['total']),num(_col(last_col)+str(total_row),result['participants']-sum(matrix['roomTotals']),style['total'])])
@@ -534,7 +549,7 @@ def _matrix_sheet(result,style):
     cols='<cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="2" width="9" customWidth="1"/><col min="3" max="3" width="13" customWidth="1"/><col min="4" max="'+str(3+len(matrix['rooms']))+'" width="6" customWidth="1"/><col min="'+str(last_col-1)+'" max="'+str(last_col)+'" width="10" customWidth="1"/></cols>'
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<dimension ref="A1:{last}{total_row}"/><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane xSplit="3" ySplit="5" topLeftCell="D6" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
+        f'<dimension ref="A1:{dimension_last}{total_row}"/><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane xSplit="3" ySplit="5" topLeftCell="D6" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
         '<sheetFormatPr defaultRowHeight="18"/>'+cols+'<sheetData>'+''.join(rows)+'</sheetData>'
         f'<autoFilter ref="A5:{last}{total_row-1}"/><mergeCells count="1"><mergeCell ref="A1:{last}1"/></mergeCells>'
         '<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/></worksheet>').encode('utf-8')

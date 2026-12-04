@@ -11,17 +11,18 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from envelopes import _p, _register_fonts, _visual
+from middle_school import GRADES, schedule_levels
 
 
 LEVELS = ('3a', '3', '4', '5')
 EXTRAS = (0, 25, 33, 50)
 
 
-def _validate_schedule(schedule):
+def _validate_schedule(schedule, levels=LEVELS):
     if not isinstance(schedule, dict):
         raise ValueError('נתוני זמני הבחינה אינם תקינים.')
     cleaned = {}
-    for level in LEVELS:
+    for level in levels:
         item = schedule.get(level)
         if not isinstance(item, dict):
             raise ValueError('חסרים נתוני זמן עבור אחת מרמות הלימוד.')
@@ -41,9 +42,13 @@ def _end_time(start, duration, extra):
     return f'{total // 60 % 24:02d}:{total % 60:02d}'
 
 
-def create_schedule_pdf(schedule, font_base):
+def create_schedule_pdf(schedule, font_base, middle_grade=None):
     """Return (pdf_bytes, metadata) for the current calculator values."""
-    schedule = _validate_schedule(schedule)
+    if middle_grade is not None and middle_grade not in GRADES:
+        raise ValueError('יש לבחור שכבת חטיבה תקינה.')
+    labels_by_level = (schedule_levels(middle_grade) if middle_grade else
+                       dict(zip(LEVELS, ('מב״ר', '3 יחידות', '4 יחידות', '5 יחידות'))))
+    schedule = _validate_schedule(schedule, labels_by_level)
     _register_fonts(font_base)
     output = io.BytesIO()
     canvas = Canvas(output, pagesize=A4, pageCompression=1)
@@ -60,8 +65,8 @@ def create_schedule_pdf(schedule, font_base):
     normal = ParagraphStyle('schedule-normal', fontName='EnvelopeHebrew', fontSize=10,
                             leading=12, alignment=TA_CENTER, textColor=colors.HexColor('#193149'))
     bold = ParagraphStyle('schedule-bold', parent=normal, fontName='EnvelopeHebrewBold')
-    level_order = ('5', '4', '3', '3a')
-    data = [[_p(label, bold) for label in ('5 יחידות', '4 יחידות', '3 יחידות', 'מב״ר', 'נתון')]]
+    level_order = list(reversed(labels_by_level))
+    data = [[_p(labels_by_level[level], bold) for level in level_order] + [_p('נתון', bold)]]
     data.append([schedule[level]['start'] for level in level_order] + [_p('שעת התחלה', bold)])
     data.append([str(schedule[level]['duration']) for level in level_order] + [_p('משך בדקות', bold)])
     labels = {0: 'סיום ללא תוספת', 25: 'תוספת 25%', 33: 'תוספת 33%', 50: 'תוספת 50%'}
@@ -69,7 +74,7 @@ def create_schedule_pdf(schedule, font_base):
         data.append([_end_time(schedule[level]['start'], schedule[level]['duration'], extra)
                      for level in level_order] + [_p(labels[extra], bold)])
 
-    col_widths = [27 * mm] * 4 + [38 * mm]
+    col_widths = [27 * mm] * len(level_order) + [38 * mm]
     row_heights = [11 * mm] + [10 * mm] * (len(data) - 1)
     table = Table(data, colWidths=col_widths, rowHeights=row_heights)
     table.setStyle(TableStyle([
@@ -99,4 +104,4 @@ def create_schedule_pdf(schedule, font_base):
     value = output.getvalue()
     if not value.startswith(b'%PDF-') or len(value) < 1000:
         raise ValueError('יצירת קובץ זמני הבחינה נכשלה.')
-    return value, {'levels': 4, 'rows': len(data), 'pages': 1}
+    return value, {'levels': len(level_order), 'rows': len(data), 'pages': 1}

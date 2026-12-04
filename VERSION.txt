@@ -1,3 +1,20 @@
+36.0.0
+
+New in this version:
+- Imports approved middle-school separate-room and reduced-room accommodations into L only.
+- Clears imported M flags during middle-school updates, including files created by v35.
+- Supports manual separate-room placement with M=1 and L empty.
+- Builds the original PyInstaller and Inno Setup Windows installer through GitHub Actions.
+
+Previous version:
+35.0.0
+
+New in this version:
+- Adds middle-school imports and room assignment for grades 7–9.
+- Reads math groups and accommodations from a single workbook, and provides grade-specific schedules, reports and seating plans.
+- Sorts the high-school dbase worksheet after updates as well as after initial imports.
+
+Previous version:
 34.0.0
 
 New in this version:

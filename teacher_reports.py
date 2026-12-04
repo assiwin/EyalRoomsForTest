@@ -63,7 +63,13 @@ def _teacher_pdf(teacher, students, room_labels, font_base):
 
     units = sorted({s.get('unit', '') for s in students}, key=_unit_key)
     units_text = ' ו־'.join(units)
-    title_text = f'שיבוץ חדרים לתלמידי {units_text} יחידות, מורה {teacher}'
+    grade = students[0].get('middle_grade')
+    if grade == 'ז':
+        title_text = f'שיבוץ חדרים לתלמידי {units_text}, מורה {teacher}'
+    elif grade:
+        title_text = f'שיבוץ חדרים לתלמידי הקבצה {units_text}, מורה {teacher}'
+    else:
+        title_text = f'שיבוץ חדרים לתלמידי {units_text} יחידות, מורה {teacher}'
     rows_per_page = 27
     chunks = [students[i:i + rows_per_page] for i in range(0, len(students), rows_per_page)]
 
@@ -123,6 +129,8 @@ def create_teacher_reports(book, result, room_labels, font_base):
         if not teacher or not unit:
             raise ValueError(f"שורה {student['row']}: חסרים שם מורה או יחידות לימוד.")
         teachers.add(teacher)
+        if book.get('middle_grade'):
+            item['middle_grade'] = book['middle_grade']
         by_teacher_unit[(teacher, unit)].append(item)
     if not by_teacher_unit:
         raise ValueError('לא נמצאו תלמידים להפקת דוחות מורים.')

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - release/v36-middle-school
 
 jobs:
   build:
@@ -21,7 +22,7 @@ jobs:
         run: 'python -m pip install --only-binary=:all: -r requirements.txt pyinstaller==6.16.0'
       - name: Validate Python syntax
         shell: cmd
-        run: python -m py_compile app.py engine.py database_import.py workbook_management.py envelopes.py matrix_pdf.py teacher_reports.py reading_list.py schedule_pdf.py seating_plan.py
+        run: python -m py_compile app.py engine.py middle_school.py database_import.py workbook_management.py envelopes.py matrix_pdf.py teacher_reports.py reading_list.py schedule_pdf.py seating_plan.py
       - name: Validate JavaScript syntax
         shell: cmd
         run: node --check web\ui.js
@@ -101,6 +102,8 @@ jobs:
           assert students[0]['name'] == 'כהן דנה'
           assert students[0]['class'] == 'י1'
           print('A1/B1 teacher import OK')
+      - name: Validate middle-school room imports
+        run: python tests/middle_room_import.py
       - name: Validate unapproved accommodation columns
         run: python tests/accommodations_pending.py
       - name: Validate full dbase update including nonparticipants
@@ -178,7 +181,7 @@ jobs:
       - name: Upload UI verification screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: About_v34_screenshots
+          name: About_v36_screenshots
           path: ui-checks/*.png
           if-no-files-found: error
       - name: Build application
@@ -196,6 +199,6 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: ExamRoomApp_Setup_v34
-          path: installer_output/ExamRoomApp_Setup_v34.exe
+          name: ExamRoomApp_Setup_v36
+          path: installer_output/ExamRoomApp_Setup_v36.exe
           if-no-files-found: error
