@@ -12,7 +12,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import KeepInFrame, Paragraph, Table, TableStyle
 
 
 _HEBREW = re.compile(r'[\u0590-\u05ff]')
@@ -65,10 +65,6 @@ def _p(text, style):
         lines.append(_visual(line).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
     escaped='<br/>'.join(lines)
     return Paragraph(escaped or ' ', style)
-
-
-def _room_pages(members, per_page=32):
-    return [members[i:i + per_page] for i in range(0, len(members), per_page)] or [[]]
 
 
 def create_envelopes_pdf(book, result, grade, notes, font_base):
@@ -127,27 +123,21 @@ def create_envelopes_pdf(book, result, grade, notes, font_base):
     note_style = ParagraphStyle('note-he', parent=normal, fontSize=9, leading=11,
                                 alignment=TA_RIGHT)
 
-    page_specs = []
-    for room in sorted(by_room):
-        chunks = _room_pages(by_room[room])
-        for index, chunk in enumerate(chunks, 1):
-            page_specs.append((room, index, len(chunks), chunk, by_room[room]))
-    total_pages = len(page_specs)
+    total_pages = len(by_room)
 
-    for page_number, (room, part, room_parts, members, all_members) in enumerate(page_specs, 1):
+    for room, members in sorted(by_room.items()):
         right = width - 18 * mm
         left = 18 * mm
         usable = right - left
         top = height - 16 * mm
 
-        continuation = ' — המשך' if room_parts > 1 and part > 1 else ''
         canvas.setFont('EnvelopeHebrewBold', 15)
         kind = next((item.get('kind', '') for item in result.get('rooms', [])
                      if int(item.get('room', -1)) == room), '')
         room_title = f'חדר בחינה {room}'
         if str(kind).startswith('הקראה '):
             room_title += ' · חדר מיוחד להקראה'
-        canvas.drawRightString(right, top, _visual(f'{room_title}{continuation}'))
+        canvas.drawRightString(right, top, _visual(room_title))
 
         # Header boxes: room, exam grade and up to two room-specific notes.
         header_y = top - 8 * mm
@@ -217,7 +207,8 @@ def create_envelopes_pdf(book, result, grade, notes, font_base):
             data.append([_p('', normal) for _ in columns])
         row_height = 14.1
         student_table = Table(data, colWidths=col_widths,
-                              rowHeights=[20] + [row_height] * (len(data) - 1), repeatRows=1)
+                              minRowHeights=[20] + [row_height] * (len(data) - 1),
+                              repeatRows=1)
         student_table.setStyle(TableStyle([
             ('GRID', (0, 0), (-1, -1), 0.55, colors.HexColor('#222222')),
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#d9d9d9')),
@@ -228,11 +219,16 @@ def create_envelopes_pdf(book, result, grade, notes, font_base):
             ('TOPPADDING', (0, 0), (-1, -1), 1),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
         ]))
-        sw, sh = student_table.wrapOn(canvas, usable, table_top - 34 * mm)
-        table_y = table_top - sh
-        student_table.drawOn(canvas, left, table_y)
+        # Shrink the complete table, including wrapped text, into one room page.
+        # Reserve space below it for the room totals and the printable margin.
+        available_height = table_top - 27 * mm
+        fitted_table = KeepInFrame(usable, available_height, [student_table],
+                                  mode='shrink', hAlign='RIGHT')
+        _, table_height = fitted_table.wrapOn(canvas, usable, available_height)
+        table_y = table_top - table_height
+        fitted_table.drawOn(canvas, left, table_y)
 
-        counts = Counter(s.get('unit', '') for s in all_members)
+        counts = Counter(s.get('unit', '') for s in members)
         order = ['3', '3א', 'מב"ר', '4', '5']
         summary = '   '.join(f'{counts[u]} נבחנים {u} יח׳' for u in order if counts[u])
         if middle_grade:
