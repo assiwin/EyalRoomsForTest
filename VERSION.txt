@@ -1,3 +1,10 @@
+37.0.0
+
+New in this version:
+- Fits each complete room envelope on one A4 page, including rooms with more than 32 students.
+- Automatically shrinks the student table and wrapped text to leave room for headers and totals.
+
+Previous version:
 36.0.0
 
 New in this version:
