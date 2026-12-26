@@ -170,6 +170,15 @@ def parse_teacher_workbook(data):
     return students, len(sheets)
 
 
+def _pending(text):
+    # Excel exports can contain bidi controls, nonbreaking spaces and line breaks.
+    return 'טרםאושר' in re.sub(r'[^א-ת]', '', text)
+
+
+def _pending_column(rows, column):
+    return _pending(' '.join(rows.get(n, {}).get(column, '') for n in (1, 2, 3)))
+
+
 def parse_middle_workbook(data, grade):
     _, files = _files(data)
     shared = _strings(files)
@@ -183,7 +192,7 @@ def parse_middle_workbook(data, grade):
         columns = {}
         for column, label in rows.get(3, {}).items():
             label = ' '.join(label.split())
-            if _column_number(column) < 7 or 'טרם אושר' in label:
+            if _column_number(column) < 7 or _pending_column(rows, column):
                 continue
             percent = re.search(r'(?<!\d)(50|33|25)\s*%', label)
             if percent:
@@ -246,7 +255,7 @@ def parse_accommodations_workbook(data):
             # Accommodations awaiting committee approval must never affect a
             # student's classlist, even when the rest of the header matches a
             # recognized accommodation.
-            if 'טרם אושר' in re.sub(r'\s+', ' ', label):
+            if _pending_column(rows, col):
                 continue
             if 'תוספת זמן' in label:
                 percent_match = re.search(r'(?<!\d)(50|33|25)\s*%', label)
@@ -301,6 +310,8 @@ def parse_bagrut_accommodations_workbook(data):
             if not student_id or 'מתמטיקה' not in _norm(row.get('F')):
                 continue
             math_rows += 1
+            if _pending_column(rows, 'I') or any(_pending(value) for value in row.values()):
+                continue
             mapped = mapping.get(_norm(row.get('I')))
             if not mapped:
                 continue

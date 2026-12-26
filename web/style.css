@@ -74,3 +74,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .inline-option{display:flex;align-items:flex-start;gap:10px;margin:16px 0;padding:12px 14px;border:1px solid #dbe5ed;border-radius:12px;background:#f8fbfd;cursor:pointer}.inline-option input{margin-top:7px;accent-color:#236b9a}.inline-option span{line-height:1.45}.inline-option b{color:#17324d}
 
 [hidden]{display:none!important}
+
+.exam-actions,.exam-tags{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.exam-actions input,#studentQuery{background:white;border:1px solid #a9bdcc;color:#17324d;padding:10px;border-radius:8px;font:inherit}
+#examDialog{width:min(660px,94vw)}
+#studentQuery{width:100%}
+#matches{display:grid;gap:4px;max-height:19vh;overflow:auto}
+#matches button{text-align:right;background:#eef5fa;color:#17324d;padding:9px}
+#matches button:is(:hover,:focus){background:#cce9ff}
+#studentCard dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
+#studentCard dl div{padding:10px;background:#f0f6fa;border-radius:9px}
+#studentCard dl div:last-child{grid-column:span 2}
+#studentCard dt{font-size:13px;color:#42627a}
+#studentCard dd{margin:3px 0;font-size:18px;font-weight:700}
+.exam-tags b{background:#ffefc9;color:#754600;border-radius:7px;padding:7px}

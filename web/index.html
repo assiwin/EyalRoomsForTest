@@ -53,6 +53,8 @@
       <p id="databaseStatus" class="note" role="status" aria-live="polite">יש לבחור לפחות אחד משני הקבצים: נתוני תלמידים או התאמות.</p>
       <div id="databaseSuccess" class="success" hidden><b>קובץ בסיס הנתונים מוכן.</b><p id="databaseDetails"></p><div class="button-row"><button id="openDatabaseOutput" class="secondary">פתח תיקיית פלט</button><button id="continueWithDatabase" class="primary">המשך לשיבוץ עם הקובץ המעודכן</button></div></div>
       <hr>
+      <button id="reopenExam" class="primary">ניהול מבחן • פתיחת classlist שמור לחיפוש תלמידים</button>
+      <input type="file" id="examFile" accept=".xlsx,.xlsm" hidden>
       <button id="skipDatabase" class="secondary">כבר יש לי קובץ classlist מוכן — המשך לשיבוץ</button>
     </section>
   </main>
@@ -73,6 +75,9 @@
       <p>כל הנתונים, החדרים והדוחות הנחוצים — בתהליך אחד ברור.</p>
       <section class="schedule-compact" aria-labelledby="scheduleTitle">
           <div class="schedule-compact-header"><div><b id="scheduleTitle">חישובי זמני הבחינה</b><span>שינוי שעת התחלה או משך הבחינה מעדכן ושומר מיד</span></div><div class="schedule-header-actions"><button id="makeSchedulePdf" type="button" class="smallbutton schedule-pdf-button">צור PDF</button><button id="resetSchedule" type="button" class="smallbutton">איפוס</button></div></div>
+          <div class="exam-actions"><label>שם המבחן <input id="examName" maxlength="64" placeholder="לדוגמה מתמטיקה י״א • מועד א׳"></label>
+            <button id="saveExam" class="secondary" disabled>שמירת זמנים ב־Excel</button>
+            <button id="liveSearch" class="secondary" disabled>חיפוש תלמיד</button></div>
           <form id="scheduleForm">
             <div class="schedule-wrap" id="scheduleWrap">
               <table class="schedule-table">
@@ -190,6 +195,10 @@
         <button id="makeTeacherReports" class="primary" disabled>שיבוץ תלמידים</button>
       </div>
       <p id="teacherReportsStatus" class="note" role="status" aria-live="polite"></p>
+      <div class="exam-actions"><button id="managementPdf" class="primary">בחירת קובץ השגחה והפקת דוח ניהול</button>
+        <input type="file" id="supervisionFile" accept=".xlsx,.xlsm" hidden>
+        <button class="secondary" id="roomSearch">חיפוש תלמיד בזמן המבחן</button></div>
+        <p role="status" id="managementStatus"></p>
       <div id="teacherReportsSuccess" class="success" hidden><b>דוחות המורים, רשימת ההקראה וקובץ Excel המעודכן מוכנים.</b><p id="teacherReportsDetails"></p><div id="teacherFileList" class="teacher-file-list"></div><div class="button-row reports-buttons"><button id="openTeacherReports" class="primary">פתח תיקיית דוחות</button><button id="backAfterReports" class="secondary">חזרה לתוצאות</button><button id="nextToSeating" class="primary">הבא: קביעת מקומות ישיבה</button></div></div>
     </section>
   </main>
@@ -202,17 +211,25 @@
     <section class="panel seating-panel">
       <div class="step"><span>07</span><h2>הפקת סידורי הישיבה</h2></div>
       <div class="info"><b>כללי הסידור</b><p>3 ומב״ר נחשבים אותה רמה. תלמידים מאותה רמה אינם יושבים זה לצד זה, משני צדי מעבר או באלכסון. תלמיד המסומן 1 בעמודה N משובץ בשורה הקדמית. חדרים מיוחדים אינם נכללים.</p></div>
+      <button id="seatSearch" class="secondary">חיפוש תלמיד ומקום ישיבה</button>
       <div id="seatingError" class="error" role="alert" hidden></div>
       <div class="wizard-actions"><button id="backToRoomMap" class="secondary">חזרה למספרי החדרים</button><button id="makeSeatingPlans" class="primary">הפק סידורי ישיבה</button></div>
       <p id="seatingStatus" class="note" role="status" aria-live="polite"></p>
       <div id="seatingSuccess" class="success" hidden><b>סידורי הישיבה מוכנים.</b><p id="seatingDetails"></p><div id="seatingFileList" class="teacher-file-list"></div><div class="button-row"><button id="openSeatingOutput" class="primary">פתח תיקיית פלט</button></div></div>
     </section>
   </main>
+  <dialog id="examDialog" class="about-dialog" aria-labelledby="examHeading">
+    <div class="about-heading"><h2 id="examHeading"></h2><button id="closeExam" class="about-close" aria-label="סגירה">×</button></div>
+    <p id="examStamp"></p>
+    <input id="studentQuery" type="search" autocomplete="off" autofocus placeholder="חיפוש לפי שם, כיתה או תעודת זהות" aria-label="חיפוש תלמיד">
+    <p id="matchCount" role="status"></p>
+    <div id="matches"></div><section id="studentCard" aria-live="polite"></section>
+  </dialog>
   <dialog id="aboutDialog" class="about-dialog" aria-labelledby="aboutTitle">
     <div class="about-heading"><h2 id="aboutTitle">אודות סדרן חדרים</h2><button id="closeAbout" class="about-close" type="button" aria-label="סגירת חלון אודות" autofocus>×</button></div>
     <p>אפליקציה לשיבוץ חדרים לנבחנים ולהכנת קובצי הבחינה.</p>
     <dl class="about-details">
-      <div><dt>גרסה</dt><dd><b dir="ltr">37.0.0</b></dd></div>
+      <div><dt>גרסה</dt><dd><b dir="ltr">38.0.0</b></dd></div>
       <div><dt>נוצר על ידי</dt><dd>אסי וינברגר ואייל שיף</dd></div>
       <div><dt>מערכת הפעלה</dt><dd>Windows 10 / 11, ‏64 ביט</dd></div>
     </dl>

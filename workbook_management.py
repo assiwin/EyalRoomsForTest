@@ -11,12 +11,12 @@ MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
 
-def _worksheet_path(files):
+def _worksheet_path(files, name=SHEET_NAME):
     root = ET.fromstring(files['xl/workbook.xml'])
     relroot = ET.fromstring(files['xl/_rels/workbook.xml.rels'])
     targets = {rel.attrib['Id']: rel.attrib['Target'] for rel in relroot}
     sheet = next((item for item in root.findall(f'{{{MAIN_NS}}}sheets/{{{MAIN_NS}}}sheet')
-                  if item.attrib.get('name') == SHEET_NAME), None)
+                  if item.attrib.get('name') == name), None)
     if sheet is None:
         return None
     target = targets[sheet.attrib[f'{{{REL_NS}}}id']]
@@ -129,7 +129,7 @@ def _refresh_dimension(xml):
     return xml[:match.start()] + replacement + xml[match.end():]
 
 
-def _new_sheet(files):
+def _new_sheet(files, name=SHEET_NAME):
     numbers = [int(match.group(1)) for name in files
                if (match := re.fullmatch(r'xl/worksheets/sheet(\d+)\.xml', name))]
     number = max(numbers, default=0) + 1
@@ -139,7 +139,7 @@ def _new_sheet(files):
     rid_number = max([int(value) for value in re.findall(r'\bId="rId(\d+)"', rels)], default=0) + 1
     sheet_id = max([int(value) for value in re.findall(r'\bsheetId="(\d+)"', workbook)], default=0) + 1
     rid = f'rId{rid_number}'
-    workbook = workbook.replace('</sheets>', f'<sheet name="{SHEET_NAME}" sheetId="{sheet_id}" r:id="{rid}"/></sheets>', 1)
+    workbook = workbook.replace('</sheets>', f'<sheet xmlns:r="{REL_NS}" name="{name}" sheetId="{sheet_id}" r:id="{rid}"/></sheets>', 1)
     relationship = (f'<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
                     f'Target="worksheets/sheet{number}.xml"/>')
     rels = rels.replace('</Relationships>', relationship + '</Relationships>', 1)
