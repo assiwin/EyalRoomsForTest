@@ -172,7 +172,8 @@ jobs:
           pdf,meta=create_seating_plans(book,result,labels,os.environ['GITHUB_WORKSPACE'])
           assert pdf.startswith(b'%PDF-') and len(pdf)>1000
           assert meta['pages']==meta['rooms'] and meta['rooms']>=1
-          print('Combined seating PDF OK',meta)
+          assert len(meta['positions']) == len(students)
+          print('Combined seating PDF OK',len(meta['positions']))
       - name: Validate database imports and accommodations
         run: |
           python tests/database_update.py
