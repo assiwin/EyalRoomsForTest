@@ -229,6 +229,7 @@ def create_seating_plans(book, result, room_labels, font_base):
     output = io.BytesIO();canvas = Canvas(output, pagesize=landscape(A4), pageCompression=1)
     canvas.setTitle('סידורי מקומות ישיבה');canvas.setAuthor('אסי וינברגר')
     details=[]
+    positions = {}
     grade = book.get('middle_grade')
     for room in sorted(by_room):
         if grade:
@@ -239,11 +240,16 @@ def create_seating_plans(book, result, room_labels, font_base):
         else:
             arranged = arrange_room(by_room[room])
             _draw_room(canvas, room, labels[room], arranged, font_base)
+        for index, student in enumerate(arranged):
+            if student:
+                row, desk = divmod(index // 2, columns if grade else 4)
+                side = 'ימין' if index % 2 == 0 else 'שמאל'
+                positions[student['id']] = (room, f'שורה {row+1} מהלוח, שולחן {desk+1} מימין, צד {side}')
         canvas.showPage()
         details.append({'room':room,'physicalRoom':labels[room],'students':len(by_room[room]),
                         'units':dict(Counter(student['unit'] for student in by_room[room]))})
     canvas.save();value=output.getvalue()
     if not value.startswith(b'%PDF-') or len(value)<1000:raise ValueError('יצירת קובץ סידורי הישיבה נכשלה.')
-    return value, {'rooms':len(by_room),'pages':len(by_room),
+    return value, {'positions':positions,'rooms':len(by_room),'pages':len(by_room),
                    'students':sum(len(items) for items in by_room.values()),'details':details}
 

@@ -3,11 +3,12 @@ from datetime import datetime
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, unquote
+import exam_management as exam
 from engine import read_book, solve, write_book, restore_result
 from envelopes import create_envelopes_pdf
 from matrix_pdf import create_matrix_pdf
 from schedule_pdf import create_schedule_pdf
-from teacher_reports import create_teacher_reports
+from teacher_reports import create_teacher_reports, _validate_room_labels
 from reading_list import create_reading_list_pdf
 from workbook_management import read_management, update_management
 from database_import import import_database
@@ -42,6 +43,14 @@ def main():
             target=Path(target);target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
             return str(target)
         return ''
+    def snapshot(source, payload, positions=None):
+        saved = exam.read_exam(source) or {}
+        name = str(payload.get('examName') or '').strip() or saved.get('name') or Path(state['name']).stem
+        schedule = payload.get('schedule') or saved.get('schedule')
+        if positions is None:
+            positions = saved.get('positions', {})
+        return exam.save_exam(source, name[:64], schedule, state['book'].get('middle_grade'), positions)
+
     def choose_excel_file():
         if os.name!='nt':raise ValueError('בחירת נתיב מקור זמינה בגרסת Windows.')
         script=("$OutputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new();"
@@ -66,7 +75,10 @@ def main():
         if not source_path:source.parent.mkdir(parents=True,exist_ok=True)
         state['sourcePath']=str(source_path) if source_path else '';state['sourceDir']=str(source.parent);state['generatedWorkbookPath']=str(generated_workbook_path(source))
         state.update(data=cleaned,book=book,name=Path(name).name,management=management,result=restored_result,output=cleaned if restored_result else None,baseTotal=base_total,baseResult=restored_result,baseOutput=cleaned if restored_result else None,seatingPlansPdf=None,seatingPlansPdfPath=None,seatingPlansMeta=None)
-        return {'records':len(book['records']),'participants':len(book['participants']),'special':book['special'],'reducedCount':book.get('reducedCount',0),'separateCount':book.get('separateCount',0),'readingCount':book.get('readingCount',0),'extraTimeCandidates':book.get('extraTimeCandidates',[]),'dedicated':book['dedicated'],'management':management,'restoredResult':restored_result,'baseTotal':base_total,'grade':'','filename':Path(name).name,'sourceDir':state.get('sourceDir')}
+        saved = exam.read_exam(data)
+        if saved and saved['grade'] != middle_grade:
+            saved = None
+        return {'examName':saved['name'] if saved else Path(name).stem,'schedule':saved['schedule'] if saved else None,'records':len(book['records']),'participants':len(book['participants']),'special':book['special'],'reducedCount':book.get('reducedCount',0),'separateCount':book.get('separateCount',0),'readingCount':book.get('readingCount',0),'extraTimeCandidates':book.get('extraTimeCandidates',[]),'dedicated':book['dedicated'],'management':management,'restoredResult':restored_result,'baseTotal':base_total,'grade':'','filename':Path(name).name,'sourceDir':state.get('sourceDir')}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,format,*args):
@@ -99,7 +111,7 @@ def main():
                             msg=state['conn'].recv();p.join(timeout=1);state['process']=None;state['conn'].close()
                             if msg['ok']:
                                 try:
-                                    result=msg['result'];output=write_book(state['data'],state['book'],result);output=update_management(output);persist_workbook(output);report={key:value for key,value in result.items() if key!='assignments'};report_target=current_output_dir()/'room-assignment-report.json';report_target.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');state['result']=result;state['output']=output;state['envelope']=None;state['envelopePath']=None;state['envelopeMeta']=None;state['matrixPdf']=None;state['matrixPdfPath']=None;state['matrixPdfMeta']=None;state['teacherReportsZip']=None;state['teacherReportsZipPath']=None;state['teacherReportsDir']=None;state['teacherReportsMeta']=None
+                                    result=msg['result'];output=write_book(state['data'],state['book'],result);output=update_management(output,room_labels={});output=snapshot(output,state['runExam'],{});persist_workbook(output);state['management']={'roomLabels':{}};report={key:value for key,value in result.items() if key!='assignments'};report_target=current_output_dir()/'room-assignment-report.json';report_target.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');state['result']=result;state['output']=output;state['envelope']=None;state['envelopePath']=None;state['envelopeMeta']=None;state['matrixPdf']=None;state['matrixPdfPath']=None;state['matrixPdfMeta']=None;state['teacherReportsZip']=None;state['teacherReportsZipPath']=None;state['teacherReportsDir']=None;state['teacherReportsMeta']=None
                                     if state['isBase']:state['baseTotal']=result['total'];state['baseResult']=result;state['baseOutput']=output
                                 except Exception as e:msg={'ok':False,'error':'שמירת הפלט נכשלה: '+str(e)}
                             if not msg['ok']:state['error']=msg['error']
@@ -167,13 +179,15 @@ def main():
                             if type(delta) is not int or delta<1 or op not in ['add','remove']:raise ValueError('מספר החדרים לשינוי אינו תקין.')
                             target=state['baseTotal']+(delta if op=='add' else -delta)
                         else:state.update(result=None,output=None,baseTotal=None,envelope=None,envelopePath=None,envelopeMeta=None,matrixPdf=None,matrixPdfPath=None,matrixPdfMeta=None,teacherReportsZip=None,teacherReportsZipPath=None,teacherReportsDir=None,teacherReportsMeta=None)
-                        recv,send=mp.Pipe(duplex=False);p=mp.Process(target=work,args=(send,state['book'],c,target));p.start();send.close();state.update(process=p,conn=recv,isBase=mode=='base',error=None)
+                        recv,send=mp.Pipe(duplex=False);p=mp.Process(target=work,args=(send,state['book'],c,target));p.start();send.close();state.update(process=p,conn=recv,isBase=mode=='base',error=None,runExam=payload)
                         self.send(200,{'started':True});return
                     if path=='/cancel':cancel();state['error']=None;self.send(200,{'ok':True});return
                     if path=='/invalidate':cancel();state.update(result=None,output=None,baseTotal=None,error=None,envelope=None,envelopePath=None,envelopeMeta=None,matrixPdf=None,matrixPdfPath=None,matrixPdfMeta=None,teacherReportsZip=None,teacherReportsZipPath=None,teacherReportsDir=None,teacherReportsMeta=None);self.send(200,{'ok':True});return
                     if path=='/reset':
                         cancel()
                         if not state['baseTotal']:raise ValueError('אין שיבוץ בסיס.')
+                        persist_workbook(state['baseOutput'])
+                        state['management']=read_management(state['baseOutput'])
                         state.update(result=state['baseResult'],output=state['baseOutput'],error=None,envelope=None,envelopePath=None,envelopeMeta=None,matrixPdf=None,matrixPdfPath=None,matrixPdfMeta=None,teacherReportsZip=None,teacherReportsZipPath=None,teacherReportsDir=None,teacherReportsMeta=None);self.send(200,{'ok':True});return
                     if path=='/matrix-pdf':
                         if state.get('process') is not None:raise ValueError('יש להמתין לסיום החישוב.')
@@ -184,7 +198,41 @@ def main():
                         target=current_output_dir()/f'teachers_rooms_matrix_{stamp}.pdf';target.write_bytes(pdf)
                         state.update(matrixPdf=pdf,matrixPdfPath=target,matrixPdfMeta=meta)
                         self.send(200,{**meta,'filename':target.name,'path':str(target)});return
-                    if path=='/schedule-pdf':
+                    if path=='/open-exam':
+                        if len(raw)>20_000_000:raise ValueError('קובץ גדול מדי.')
+                        self.send(200,exam.student_view(raw));return
+                    if path=='/current-exam':
+                        payload=json.loads(raw)
+                        if 'roomLabels' in payload:
+                            labels={int(k):v.strip() for k,v in payload['roomLabels'].items() if v.strip()}
+                            if len(set(labels.values()))!=len(labels):raise ValueError('מספר חדר כפול.')
+                            updated=snapshot(update_management(state['output'],labels),payload)
+                            persist_workbook(updated)
+                            state.update(output=updated,management={'roomLabels':labels})
+                        self.send(200,exam.student_view(state.get('output') or state['data']));return
+                    if path=='/management-pdf':
+                        if state.get('process') or not state.get('result'):
+                            raise ValueError('יש להשלים את השיבוץ.')
+                        payload=json.loads(raw)
+                        supervision=base64.b64decode(payload['file'],validate=True)
+                        if len(supervision)>20_000_000:raise ValueError('קובץ השגחה גדול מדי.')
+                        labels=_validate_room_labels(state['result'],{int(k):v for k,v in payload['roomLabels'].items()})
+                        updated=snapshot(update_management(state['output'],labels),payload)
+                        saved=exam.read_exam(updated)
+                        pdf=exam.report(state['book'],state['result'],supervision,saved['schedule'],saved['name'],base)
+                        persist_workbook(updated)
+                        state.update(output=updated,management={'roomLabels':labels})
+                        target=current_output_dir()/datetime.now().strftime('exam_management_%Y-%m-%d_%H-%M-%S.pdf')
+                        target.write_bytes(pdf)
+                        self.send(200,{'filename':target.name});return
+                    if path in ('/schedule-pdf','/save-exam'):
+                        if not state.get('book') or state.get('process'):
+                            raise ValueError('יש לטעון קובץ ולהמתין לסיום החישוב.')
+                        updated=snapshot(state.get('output') or state['data'],json.loads(raw))
+                        saved_path=persist_workbook(updated)
+                        state['output']=updated
+                        if path=='/save-exam':
+                            self.send(200,{'filename':Path(saved_path).name});return
                         payload=json.loads(raw or b'{}');pdf,meta=create_schedule_pdf(payload.get('schedule'),base,payload.get('middleGrade'))
                         current_output_dir().mkdir(parents=True,exist_ok=True)
                         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
@@ -208,7 +256,7 @@ def main():
                         for report_name,report_data in reports.items():(report_dir/report_name).write_bytes(report_data)
                         reading_target=report_dir/'reading_list.pdf';reading_target.write_bytes(reading_pdf)
                         zip_target=report_dir/f'teacher_reports_{stamp}.zip';zip_target.write_bytes(archive)
-                        source=state.get('output') or state['data'];updated=update_management(source,room_labels=room_labels)
+                        source=state.get('output') or state['data'];updated=snapshot(update_management(source,room_labels=room_labels),payload)
                         persist_workbook(updated);state['management']['roomLabels']=room_labels;state.update(output=updated,teacherReportsZip=archive,teacherReportsZipPath=zip_target,teacherReportsDir=report_dir,teacherReportsMeta=meta,readingList=reading_pdf,readingListPath=reading_target)
                         self.send(200,{**meta,**reading_meta,'filename':zip_target.name,'readingFilename':reading_target.name,'path':str(report_dir)});return
                     if path=='/seating-plans':
@@ -219,6 +267,9 @@ def main():
                         pdf,meta=create_seating_plans(state['book'],state['result'],labels,base)
                         current_output_dir().mkdir(parents=True,exist_ok=True);stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
                         target=current_output_dir()/f'seating_plans_{stamp}.pdf';target.write_bytes(pdf)
+                        updated=snapshot(state['output'],{},meta.pop('positions'))
+                        persist_workbook(updated)
+                        state['output']=updated
                         state.update(seatingPlansPdf=pdf,seatingPlansPdfPath=target,seatingPlansMeta=meta)
                         self.send(200,{**meta,'filename':target.name,'path':str(target)});return
                     if path=='/envelopes':
