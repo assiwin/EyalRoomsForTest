@@ -99,14 +99,18 @@ def _teacher_from_header(header):
         if not unit:
             unit = match.group(1)
         details = details[:match.start()] + ' ' + details[match.end():]
-    class_match = re.search(r'(?<!\w)(י|יא|יב)\s*(\d+)(?:\s*[-–]\s*(?:י|יא|יב)?\s*\d+)?', details)
+    class_match = re.search(r'(?<!\w)(י|יא|יב)\s*(\d+)(?:\s*[-–]\s*(?:(י|יא|יב)\s*)?(\d+))?', details)
     grade7 = ''
     if class_match:
-        grade, number = class_match.group(1), class_match.group(2)
-        if number == '7':
+        grade, number, end_grade, end_number = class_match.groups()
+        if number == '7' and end_number is None:
             grade7 = grade + '7'
-            if not unit:
-                unit = '3'
+        if not unit and (grade7 or (
+                (end_grade or grade) == grade and end_number is not None
+                and '7' in (number, end_number))):
+            # A group that includes the dedicated class 7 may omit its level.
+            # Keep each student's actual homeroom for room assignment.
+            unit = '3'
         details = details[:class_match.start()] + ' ' + details[class_match.end():]
     details = re.sub(r'\[\s*\d+\s*\]', '', details)
     teacher = re.sub(r'\s+', ' ', details).strip(' -–')
