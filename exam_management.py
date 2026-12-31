@@ -11,7 +11,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Table, TableStyle
 
-from database_import import _files, _strings, _sheet_paths, _read_sheet, _column_number, _write
+from database_import import _files, _strings, _sheet_paths, _read_sheet, _column_number, _write, original_homerooms
 from engine import extra_percent, read_book, unit_kind
 from envelopes import _p, _register_fonts, _visual
 from middle_school import schedule_levels
@@ -91,6 +91,7 @@ def student_view(data):
         raise ValueError('יש לבחור קובץ classlist מעודכן הכולל גיליון זמני בחינה.')
     book = read_book(data, exam['grade'])
     labels = read_management(data)['roomLabels']
+    homerooms = original_homerooms(data) if not exam['grade'] else {}
     students = []
     for s in book['records']:
         if exam['grade'] and not re.fullmatch(exam['grade'] + r'\d+', s['class']):
@@ -100,6 +101,7 @@ def student_view(data):
         slot = exam['schedule'].get('ז' if exam['grade'] == 'ז' else level(s['unit']))
         extra = extra_percent(s['extra_time']) or 0
         item = {k: s[k] for k in ('name','class','teacher','id','active','enlargement','reading','reduced','separate')}
+        item['class'] = homerooms.get((s['id'], s['class']), s['class'])
         item.update(room=room, physical=labels.get(room), extra=extra,
                     unit=HIGH.get(level(s['unit']), s['unit']),
                     seat=seat if room and room == seat_room else '')

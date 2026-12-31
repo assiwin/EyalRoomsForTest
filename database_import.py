@@ -99,17 +99,21 @@ def _teacher_from_header(header):
         if not unit:
             unit = match.group(1)
         details = details[:match.start()] + ' ' + details[match.end():]
-    class_match = re.search(r'(?<!\w)(י|יא|יב)\s*(\d+)(?:\s*[-–]\s*(?:י|יא|יב)?\s*\d+)?', details)
+    class_pattern = r'(?<!\w)(י|יא|יב)\s*(\d+)(?:\s*[-–]\s*(?:(י|יא|יב)\s*)?(\d+))?'
     grade7 = ''
-    if class_match:
-        grade, number = class_match.group(1), class_match.group(2)
+    for class_match in re.finditer(class_pattern, details):
+        grade, number, end_grade, end_number = class_match.groups()
         if number == '7':
             grade7 = grade + '7'
-            if not unit:
-                unit = '3'
-        details = details[:class_match.start()] + ' ' + details[class_match.end():]
+            break
+        if end_number == '7':
+            grade7 = (end_grade or grade) + '7'
+            break
+    if grade7 and not unit:
+        unit = '3'
+    details = re.sub(class_pattern, ' ', details, count=0 if grade7 else 1)
     details = re.sub(r'\[\s*\d+\s*\]', '', details)
-    teacher = re.sub(r'\s+', ' ', details).strip(' -–')
+    teacher = re.sub(r'\s+', ' ', details).strip(' -–,/&+')
     if not unit:
         return {'teacher': teacher, 'unit': '', 'grade7': grade7}
     return {'teacher': teacher, 'unit': unit, 'grade7': grade7}
@@ -161,8 +165,8 @@ def parse_teacher_workbook(data):
                     item['teacher'] += item['grade7']
             assignments = marked or [{'teacher': '', 'unit': '', 'grade7': ''}]
             for assignment in assignments:
-                students.append({'id': student_id, 'name': name, 'class': class_name,
-                                 'teacher': assignment['teacher'], 'unit': assignment['unit'],
+                students.append({'id': student_id, 'name': name, 'class': assignment['grade7'] or class_name,
+                                 'homeClass': class_name, 'teacher': assignment['teacher'], 'unit': assignment['unit'],
                                  'source': f'{sheet_name} שורה {row_number}'})
             seen[student_id] = f'{sheet_name} שורה {row_number}'
     if not students:
@@ -511,6 +515,41 @@ def _sort_dbase(xml, shared):
     return xml[:sheet_data.start(1)] + body + xml[sheet_data.end(1):]
 
 
+_CLASS_OVERRIDE_ACTION = 'שיוך לצורכי שיבוץ חינוך מיוחד'
+_CLASS_OVERRIDE = re.compile(r'הוחלפה ((?:י|יא|יב)7) (.+) לתמיכה בשיבוץ חינוך מיוחד')
+
+
+def _class_override_entries(files):
+    path = dict(_sheet_paths(files)).get('LOG')
+    if not path:
+        return {}
+    rows = _read_sheet(files[path], _strings(files))
+    entries = {}
+    for row in rows.values():
+        match = _CLASS_OVERRIDE.fullmatch(row.get('E', ''))
+        if row.get('B') == _CLASS_OVERRIDE_ACTION and row.get('C') and match:
+            entries[row['C'], match[1]] = [row.get(col, '') for col in 'ABCDE']
+    return entries
+
+
+def original_homerooms(data):
+    """Read original homerooms keyed by student ID and dedicated class."""
+    _, files = _files(data)
+    return {key: _CLASS_OVERRIDE.fullmatch(row[4])[2]
+            for key, row in _class_override_entries(files).items()}
+
+
+def _record_class_override(entries, student, now):
+    home = student.get('homeClass')
+    assigned = student['class']
+    if home and re.sub(r'\s+', '', home) != assigned:
+        entries[student['id'], assigned] = [
+            now, _CLASS_OVERRIDE_ACTION, student['id'], student['name'],
+            f'הוחלפה {assigned} {home} לתמיכה בשיבוץ חינוך מיוחד']
+    else:
+        entries.pop((student['id'], assigned), None)
+
+
 def import_database(base_data, student_data, accommodation_data, mode, base_filename,
                     bagrut_accommodations=False, middle_grade=None):
     if mode not in ('new', 'update'):
@@ -537,6 +576,7 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
     shared = _strings(files)
     xml = files[dbase_path].decode('utf-8')
     log_rows = [['תאריך', 'פעולה', 'תעודת זהות', 'שם תלמיד', 'פירוט']]
+    overrides = {} if mode == 'new' and students else _class_override_entries(files)
     changes = 0
     now = datetime.now().strftime('%d/%m/%Y %H:%M')
     if mode == 'new':
@@ -546,6 +586,8 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
         if students:
             xml = _replace_dbase_new(xml, loadable)
             changes = len(loadable)
+            for student in loadable:
+                _record_class_override(overrides, student, now)
         existing_rows = _read_sheet(xml.encode('utf-8'), shared)
         existing = _dbase_records(existing_rows)
         teacherless_ids = {student['id'] for student in teacherless}
@@ -584,7 +626,10 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
                 # A student may be marked in more than one math column; preserve each
                 # marked teacher/group as a separate row in the new-load path. Updates
                 # use the first marked assignment for the existing classlist row.
-                student = candidates[0]
+                for key in tuple(overrides):
+                    if key[0] == student_id:
+                        del overrides[key]
+                _record_class_override(overrides, student, now)
                 details = []
                 for column in ('B', 'C', 'G', 'H'):
                     after = student[keys[column]]
@@ -645,6 +690,10 @@ def import_database(base_data, student_data, accommodation_data, mode, base_file
             unmatched = len(set(active_accommodations) - matched)
     else:
         unmatched = 0
+    # Preserve the original homeroom through later updates that leave C intact.
+    final_records = _read_sheet(xml.encode('utf-8'), shared)
+    final_keys = {(row.get('A'), row.get('C')) for i, row in final_records.items() if i > 1}
+    log_rows.extend(row for key, row in overrides.items() if key in final_keys)
     if mode == 'update' or middle_grade is None:
         _add_or_replace_sheet(files, 'LOG', log_rows)
     if mode == 'update':

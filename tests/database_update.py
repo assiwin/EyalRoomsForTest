@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from database_import import (_files, _read_sheet, _strings, import_database,
                              parse_bagrut_accommodations_workbook, parse_teacher_workbook)
 import engine
+import exam_management
+from database_import import original_homerooms
 
 MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -244,6 +246,34 @@ assert parsed[0]['teacher'] == 'מורה א' and parsed[0]['class'] == 'י7'
 headers = row(3, {'CT': 'מתמטיקה 3 יח י7 מורה א [1]', 'CU': 'מתמטיקה 3 יח יב3 מורה א [2]'})
 parsed, _ = parse_teacher_workbook(workbook([('matrix', headers + marked)]))
 assert parsed[0]['teacher'] == 'מורה אי7'
+
+# A group spanning the dedicated class can omit the level in its header.
+headers = row(3, {'CT': 'מתמטיקה יב6-יב7 מורה א [1]',
+                  'CU': 'מתמטיקה - מב״ר יב5 מורה א [2]'})
+marked = ''.join(
+    row(i, {'B': str(i), 'C': 'תלמיד בדיקה', 'E': 'יב', 'F': str(homeroom), col: 'X'})
+    for i, homeroom, col in [(4, 6, 'CT'), (5, 7, 'CT'), (6, 5, 'CU')]
+)
+parsed, _ = parse_teacher_workbook(workbook([('matrix', headers + marked)]))
+assert [(s['class'], s['teacher'], s['unit']) for s in parsed] == [
+    ('יב7', 'מורה א', '3'), ('יב7', 'מורה א', '3'), ('יב5', 'מורה א', 'מב"ר')
+]
+
+assert parsed[0]['homeClass'] == 'יב6'
+
+source = workbook([('matrix', headers + marked)])
+moved, _ = import_database(classlist(''), source, b'', 'new', 'classlist.xlsx')
+assert original_homerooms(moved) == {('4', 'יב7'): 'יב6'}
+moved, _ = import_database(moved, b'', accommodations([('4', {'F': 'X'})]),
+                           'update', 'classlist.xlsx')
+assert original_homerooms(moved) == {('4', 'יב7'): 'יב6'}
+schedule = {key: {'start': '08:00', 'duration': 90} for key in exam_management.HIGH}
+saved = exam_management.save_exam(moved, 'בדיקה', schedule, None, {})
+view = {s['id']: s for s in exam_management.student_view(saved)['students']}
+assert view['4']['class'] == 'יב6' and view['5']['class'] == 'יב7'
+normal = workbook([('matrix', row(3, {'CT': 'מתמטיקה 3 יח יב6 מורה א'}) + marked)])
+restored, _ = import_database(moved, normal, b'', 'update', 'classlist.xlsx')
+assert not original_homerooms(restored)
 
 # Update every record including blank/zero J; preserve J and report unmatched rows.
 base = classlist(
