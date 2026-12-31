@@ -245,6 +245,18 @@ headers = row(3, {'CT': 'מתמטיקה 3 יח י7 מורה א [1]', 'CU': 'מת
 parsed, _ = parse_teacher_workbook(workbook([('matrix', headers + marked)]))
 assert parsed[0]['teacher'] == 'מורה אי7'
 
+# A group spanning the dedicated class can omit the level in its header.
+headers = row(3, {'CT': 'מתמטיקה יב6-יב7 מורה א [1]',
+                  'CU': 'מתמטיקה - מב״ר יב5 מורה א [2]'})
+marked = ''.join(
+    row(i, {'B': str(i), 'C': 'תלמיד בדיקה', 'E': 'יב', 'F': str(homeroom), col: 'X'})
+    for i, homeroom, col in [(4, 6, 'CT'), (5, 7, 'CT'), (6, 5, 'CU')]
+)
+parsed, _ = parse_teacher_workbook(workbook([('matrix', headers + marked)]))
+assert [(s['class'], s['teacher'], s['unit']) for s in parsed] == [
+    ('יב6', 'מורה א', '3'), ('יב7', 'מורה א', '3'), ('יב5', 'מורה א', 'מב"ר')
+]
+
 # Update every record including blank/zero J; preserve J and report unmatched rows.
 base = classlist(
     row(2, {'A': '101', 'B': 'שם ישן', 'C': 'י1', 'G': 'מורה ישן', 'H': '3', 'J': '1'})

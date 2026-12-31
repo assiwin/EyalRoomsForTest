@@ -1,4 +1,4 @@
-38.0.0
+39.0.0
 
 New in this version:
 - Fits each complete room envelope on one A4 page, including rooms with more than 32 students.
